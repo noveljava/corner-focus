@@ -17,6 +17,8 @@ open dist/CornerFocus.app
 
 기록 파일은 `~/Library/Application Support/CornerFocus/history.json`에 저장됩니다.
 
+집중·휴식 시간이 완료되면 코너에 `✓ 완료`가 나타나고, 은은한 민트빛 효과와 함께 약 2.6초에 걸쳐 사라집니다. macOS의 ‘동작 줄이기’를 사용하면 완료 문구를 잠시 표시합니다.
+
 ## 개발 검증
 
 Swift Testing이 포함된 도구 체인으로 `swift test`를 실행하세요. 이 맥의 Command Line Tools에서는 Swift Testing 플러그인 경로를 지정합니다. 테스트 번들은 파일 동기화의 영향을 받지 않도록 임시 폴더에 빌드합니다.

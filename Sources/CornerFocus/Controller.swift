@@ -96,7 +96,7 @@ final class Controller: NSObject, ObservableObject, NSApplicationDelegate, UNUse
         } else {
             heartbeat?.invalidate()
             heartbeat = nil
-            overlay.hide()
+            if !overlay.isCompleting { overlay.hide() }
         }
     }
 
@@ -107,6 +107,7 @@ final class Controller: NSObject, ObservableObject, NSApplicationDelegate, UNUse
             reload()
         }
         if event.expired {
+            overlay.showCompletion()
             let content = UNMutableNotificationContent()
             content.title = event.session == .rest ? "휴식이 끝났어요" : "집중 시간이 끝났어요"
             content.sound = .default

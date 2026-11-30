@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .executableTarget(name: "CornerFocus", dependencies: ["FocusCore"]),
         .target(name: "FocusCore"),
-        .testTarget(name: "FocusCoreTests", dependencies: ["FocusCore"])
+        .testTarget(name: "FocusCoreTests", dependencies: ["FocusCore"]),
+        .testTarget(name: "CornerFocusTests", dependencies: ["CornerFocus"])
     ]
 )

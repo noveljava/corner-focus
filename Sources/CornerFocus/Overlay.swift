@@ -12,6 +12,8 @@ final class Overlay: NSObject {
                                    backing: .buffered, defer: false)
     private let label = NSTextField(labelWithString: "")
     private var displayID: NSNumber?
+    private var completionTask: Task<Void, Never>?
+    var isCompleting: Bool { completionTask != nil }
 
     override init() {
         super.init()
@@ -41,11 +43,49 @@ final class Overlay: NSObject {
     }
 
     func show(_ text: String) {
+        if isCompleting { cancelCompletion() }
         label.stringValue = text
         guard !panel.isVisible else { return }
         displayID = NSScreen.main?.deviceDescription[.init("NSScreenNumber")] as? NSNumber
         reposition()
         panel.orderFrontRegardless()
+    }
+
+    func showCompletion() {
+        show("✓ 완료")
+        label.textColor = .systemMint
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+           let layer = panel.contentView?.layer {
+            let glow = CABasicAnimation(keyPath: "backgroundColor")
+            glow.fromValue = layer.backgroundColor
+            glow.toValue = NSColor(red: 0.12, green: 0.32, blue: 0.27, alpha: 0.94).cgColor
+            glow.duration = 0.45
+            glow.autoreverses = true
+            glow.repeatCount = 2
+            glow.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(glow, forKey: "completionGlow")
+
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [1, 1, 0]
+            fade.keyTimes = [0, NSNumber(value: 2.0 / 2.6), 1]
+            fade.duration = 2.6
+            fade.fillMode = .forwards
+            fade.isRemovedOnCompletion = false
+            layer.add(fade, forKey: "completionFade")
+        }
+        completionTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(2.6)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            self?.hide()
+        }
+    }
+
+    private func cancelCompletion() {
+        completionTask?.cancel()
+        completionTask = nil
+        panel.contentView?.layer?.removeAllAnimations()
+        label.textColor = .white
     }
 
     @objc private func reposition() {
@@ -54,5 +94,8 @@ final class Overlay: NSObject {
         panel.setFrameOrigin(NSPoint(x: frame.maxX - panel.frame.width - 14, y: frame.minY + 14))
     }
 
-    func hide() { panel.orderOut(nil) }
+    func hide() {
+        cancelCompletion()
+        panel.orderOut(nil)
+    }
 }
