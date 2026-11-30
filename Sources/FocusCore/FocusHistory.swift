@@ -4,11 +4,28 @@ public struct FocusRecord: Codable {
     public let id: UUID
     public let task: String
     public let segments: [DateInterval]
+    public var activities: [ActivitySpan]?
+    private let sessionStartedAt: Date?
+    private let sessionEndedAt: Date?
 
-    public init(task: String, segments: [DateInterval]) {
+    public var startedAt: Date? { sessionStartedAt ?? segments.first?.start }
+    public var endedAt: Date? { sessionEndedAt ?? segments.last?.end }
+    public var duration: TimeInterval { segments.reduce(0) { $0 + $1.duration } }
+    public var activityTotals: [AppActivity: TimeInterval] {
+        var totals: [AppActivity: TimeInterval] = [:]
+        for span in activities ?? [] {
+            totals[span.activity, default: 0] += span.interval.duration
+        }
+        return totals
+    }
+
+    public init(task: String, segments: [DateInterval], startedAt: Date? = nil, endedAt: Date? = nil) {
         id = UUID()
         self.task = task
         self.segments = segments
+        sessionStartedAt = startedAt
+        sessionEndedAt = endedAt
+        activities = nil
     }
 }
 

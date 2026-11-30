@@ -6,7 +6,15 @@ import FocusCore
 final class Controller: NSObject, ObservableObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     @Published var period = Calendar.Component.day
     @Published var task = "일반 업무"
+    @Published var focusMinutesText: String {
+        didSet { updateFocusDuration() }
+    }
+    var focusMinutes: Int? {
+        guard let minutes = Int(focusMinutesText), (1...180).contains(minutes) else { return nil }
+        return minutes
+    }
     @Published private(set) var seconds = 1500
+    @Published var selectedRecordID: UUID?
     @Published private(set) var records: [FocusRecord] = []
     @Published private(set) var storageError: String?
     private(set) var timer = FocusTimer()
@@ -15,8 +23,38 @@ final class Controller: NSObject, ObservableObject, NSApplicationDelegate, UNUse
     private lazy var overlay = Overlay()
     private var heartbeat: Timer?
     private var pending: FocusRecord?
+    private var activityTracker = ActivityTracker()
+    private lazy var activityMonitor: ActivityMonitor = {
+        let monitor = ActivityMonitor()
+        monitor.onChange = { [weak self] in self?.refresh() }
+        return monitor
+    }()
+
     private var askedForNotifications = false
+    private let defaults: UserDefaults
     var reopenWindow: (() -> Void)?
+
+    override convenience init() {
+        self.init(defaults: .standard)
+    }
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        let savedMinutes = defaults.integer(forKey: "focusMinutes")
+        focusMinutesText = String((1...180).contains(savedMinutes) ? savedMinutes : 25)
+        super.init()
+        updateFocusDuration()
+    }
+
+    private func updateFocusDuration() {
+        guard timer.session == nil, let focusMinutes else { return }
+        defaults.set(focusMinutes, forKey: "focusMinutes")
+        timer = FocusTimer(focusSeconds: TimeInterval(focusMinutes * 60))
+        #if DEBUG
+        if shortSession { timer = FocusTimer(focusSeconds: 10, restSeconds: 5) }
+        #endif
+        seconds = Int(timer.remaining(at: now))
+    }
 
     private lazy var history: FocusHistory = {
         var folder = "CornerFocus"
@@ -31,9 +69,6 @@ final class Controller: NSObject, ObservableObject, NSApplicationDelegate, UNUse
     #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        #if DEBUG
-        if shortSession { timer = FocusTimer(focusSeconds: 10, restSeconds: 5) }
-        #endif
         UNUserNotificationCenter.current().delegate = self
         reload()
         refresh()
@@ -46,8 +81,14 @@ final class Controller: NSObject, ObservableObject, NSApplicationDelegate, UNUse
 
     func start(_ session: Session) {
         guard (session == .rest || storageError == nil), timer.session == nil else { return }
+        if case .focus = session, focusMinutes == nil { return }
         objectWillChange.send()
-        timer.start(session, at: now)
+        let moment = now
+        timer.start(session, at: moment)
+        if case .focus = session {
+            activityTracker = ActivityTracker()
+            activityTracker.resume(at: moment, app: activityMonitor.app, idleSeconds: activityMonitor.idleSeconds)
+        }
         refresh()
         if !askedForNotifications {
             askedForNotifications = true
@@ -57,13 +98,25 @@ final class Controller: NSObject, ObservableObject, NSApplicationDelegate, UNUse
 
     func togglePause() {
         objectWillChange.send()
-        if timer.isRunning { finish(timer.pause(at: now)) }
-        else { timer.resume(at: now) }
+        let moment = now
+        if timer.isRunning {
+            observeActivity(at: moment)
+            let event = timer.pause(at: moment)
+            activityTracker.suspend(at: moment)
+            finish(event, at: moment)
+        } else {
+            timer.resume(at: moment)
+            if case .focus = timer.session {
+                activityTracker.resume(at: moment, app: activityMonitor.app, idleSeconds: activityMonitor.idleSeconds)
+            }
+        }
         refresh()
     }
 
     func stop() {
-        finish(timer.stop(at: now))
+        let moment = now
+        observeActivity(at: moment)
+        finish(timer.stop(at: moment), at: moment)
         refresh()
     }
 
@@ -78,9 +131,15 @@ final class Controller: NSObject, ObservableObject, NSApplicationDelegate, UNUse
         }
     }
 
+    private func observeActivity(at moment: Moment) {
+        guard timer.isRunning, case .focus = timer.session else { return }
+        activityTracker.observe(at: moment, app: activityMonitor.app, idleSeconds: activityMonitor.idleSeconds)
+    }
+
     private func refresh() {
         let moment = now
-        finish(timer.update(at: moment))
+        observeActivity(at: moment)
+        finish(timer.update(at: moment), at: moment)
         let remaining = Int(ceil(timer.remaining(at: moment)))
         if seconds != remaining { seconds = remaining }
         if timer.isRunning {
@@ -100,10 +159,11 @@ final class Controller: NSObject, ObservableObject, NSApplicationDelegate, UNUse
         }
     }
 
-    private func finish(_ event: Completion?) {
+    private func finish(_ event: Completion?, at moment: Moment) {
         guard let event else { return }
         if let record = event.record {
-            pending = record
+            pending = activityTracker.finish(record, at: moment)
+            selectedRecordID = record.id
             reload()
         }
         if event.expired {

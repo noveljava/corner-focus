@@ -9,6 +9,10 @@ struct CornerFocusApp: App {
             TimerView(model: controller)
         }
         .windowResizability(.contentSize)
+        Window("활동 기록", id: "activity") {
+            ActivityHistoryView(model: controller)
+        }
+        .defaultSize(width: 900, height: 600)
     }
 }
 
@@ -36,15 +40,39 @@ private struct TimerView: View {
             }
             .disabled(model.timer.session != nil)
 
+            HStack {
+                Text("집중 시간")
+                Spacer()
+                TextField("25", text: $model.focusMinutesText)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 48)
+                    .accessibilityLabel("집중 시간, 분")
+                Text("분")
+                Stepper("집중 시간 조절", value: Binding(
+                    get: { model.focusMinutes ?? 25 },
+                    set: { model.focusMinutesText = String($0) }
+                ), in: 1...180)
+                .labelsHidden()
+                .fixedSize()
+            }
+            .disabled(model.timer.session != nil)
+            if model.focusMinutes == nil {
+                Text("1~180 사이의 정수를 입력해 주세요.")
+                    .font(.caption).foregroundStyle(.red)
+            }
+
             VStack(spacing: 4) {
                 Text(status).font(.subheadline).foregroundStyle(.secondary)
-                Text(Controller.timeString(model.seconds))
+                Text(model.timer.session == nil && model.focusMinutes == nil ? "--:--" : Controller.timeString(model.seconds))
                     .font(.system(size: 54, weight: .medium, design: .rounded)).monospacedDigit()
-                    .accessibilityLabel("남은 시간 \(model.seconds / 60)분 \(model.seconds % 60)초")
+                    .accessibilityLabel(model.timer.session == nil && model.focusMinutes == nil
+                        ? "집중 시간을 입력해 주세요"
+                        : "남은 시간 \(model.seconds / 60)분 \(model.seconds % 60)초")
                 HStack {
                     if model.timer.session == nil {
                         Button("집중 시작") { model.start(.focus(name)) }
-                            .buttonStyle(.borderedProminent).disabled(name.isEmpty || model.storageError != nil)
+                            .buttonStyle(.borderedProminent)
+                            .disabled(name.isEmpty || model.storageError != nil || model.focusMinutes == nil)
                         Button("휴식 시작") { model.start(.rest) }
                     } else {
                         Button(model.timer.isRunning ? "일시정지" : "재개") { model.togglePause() }
@@ -81,6 +109,8 @@ private struct TimerView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(height: 78)
             }
+            Button("세션 상세 · 앱별 사용 시간") { openWindow(id: "activity") }
+                .disabled(model.records.isEmpty)
             if let error = model.storageError {
                 Text(error).font(.caption).foregroundStyle(.red)
                 Button("다시 시도") { model.reload() }

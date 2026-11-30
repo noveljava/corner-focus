@@ -25,6 +25,7 @@ public struct FocusTimer {
     public private(set) var session: Session?
     public var isRunning: Bool { began != nil }
 
+    private var sessionStartedAt: Date?
     private var began: Moment?
     private var segments: [DateInterval] = []
     private let focusSeconds: TimeInterval
@@ -47,6 +48,7 @@ public struct FocusTimer {
     public mutating func start(_ session: Session, at now: Moment) {
         guard self.session == nil else { return }
         self.session = session
+        sessionStartedAt = now.date
         began = now
     }
 
@@ -72,7 +74,8 @@ public struct FocusTimer {
         closeSegment(at: now)
         var record: FocusRecord?
         if case let .focus(task) = session, !segments.isEmpty {
-            record = FocusRecord(task: task, segments: segments)
+            record = FocusRecord(task: task, segments: segments, startedAt: sessionStartedAt,
+                                 endedAt: expired ? segments.last?.end : now.date)
         }
         self.session = nil
         segments = []
